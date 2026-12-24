@@ -17,17 +17,16 @@ return new class extends Migration
             $table->foreignId('order_id')
                 ->constrained('orders')
                 ->cascadeOnDelete();
-            
+
             $table->foreignId('product_id')
-                ->constrained('products')
-                ->restrictOnDelete();
+                ->constrained('products');
 
             $table->integer('quantity');
 
             // Snapshot of product pricing at purchase time
             $table->decimal('unit_price', 12, 2);
             $table->decimal('tax_percentage', 5, 2);
-            
+
             $table->decimal('line_subtotal', 12, 2);
             $table->decimal('tax_amount', 12, 2);
             $table->decimal('line_total', 12, 2);
