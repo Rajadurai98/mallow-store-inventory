@@ -3,20 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
+use Illuminate\View\View;
 
 class BillingController extends Controller
 {
-    public function index()
+    public function index(): View
     {
-        $products = Product::select(
-            'id',
-            'name',
-            'code',
-            'price',
-            'tax_percentage',
-            'stock_quantity'
-        )
-            ->where('stock_quantity', '>', 0)
+        $products = Product::catalogColumns()
+            ->inStock()
             ->orderBy('name')
             ->get();
 

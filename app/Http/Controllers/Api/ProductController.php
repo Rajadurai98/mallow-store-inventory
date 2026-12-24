@@ -3,40 +3,26 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\LowStockRequest;
 use App\Models\Product;
-use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 
 class ProductController extends Controller
 {
-    public function lowStock(Request $request)
+    public function lowStock(LowStockRequest $request): JsonResponse
     {
-        // Step 1: Validate optional threshold override
-        $validated = $request->validate([
-            'threshold' => 'sometimes|integer|min:0|max:1000000',
-        ]);
+        $threshold = (int) ($request->validated('threshold') ?? config('inventory.low_stock_threshold', 10));
 
-        // Step 2: Resolve threshold from request or config
-        $threshold = (int) ($validated['threshold'] ?? config('inventory.low_stock_threshold', 10));
-
-        // Step 3: Fetch products below the threshold
-        $products = Product::select([
-            'id',
-            'name',
-            'code',
-            'price',
-            'tax_percentage',
-            'stock_quantity',
-        ])
+        $products = Product::catalogColumns()
             ->lowStock($threshold)
             ->orderBy('stock_quantity', 'asc')
             ->get();
 
-        // Step 4: Return JSON response
         return response()->json([
             'message' => 'Low-stock products retrieved successfully.',
             'threshold' => $threshold,
             'total_products' => $products->count(),
             'data' => $products,
-        ], 200);
+        ]);
     }
 }
