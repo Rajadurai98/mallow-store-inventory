@@ -15,9 +15,8 @@ return new class extends Migration
             $table->id();
 
             $table->foreignId('customer_id')
-                  ->constrained('customers')
-                  ->restrictOnDelete();
-            
+                ->constrained('customers');
+
             $table->decimal('subtotal', 12, 2);
             $table->decimal('tax_amount', 12, 2);
             $table->decimal('grand_total', 12, 2);

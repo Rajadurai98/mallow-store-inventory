@@ -1,59 +1,72 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Store Order & Inventory Mini-System
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Laravel 12 retail billing and inventory application for recording customer orders across multiple counters while keeping product stock synchronized.
 
-## About Laravel
+## Quick Setup
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+```
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+Configure your database in `.env` (supports SQL Server `sqlsrv`, MySQL, or SQLite) and set queue/inventory options if needed:
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+```env
+QUEUE_CONNECTION=database
+LOW_STOCK_THRESHOLD=10
+```
 
-## Learning Laravel
+Run migrations, seed sample data (10 customers and 10 products including low-stock items), and start the app + queue worker:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+```bash
+php artisan migrate --seed
+php artisan serve
+php artisan queue:work
+```
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Open `http://127.0.0.1:8000` (or `/billing`) for the billing counter UI.
 
-## Laravel Sponsors
+## Running Tests
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+```bash
+php artisan test
+```
 
-### Premium Partners
+> **Windows note:** `phpunit.xml` uses SQLite (`:memory:`). If `pdo_sqlite` is disabled in `php.ini`, run:
+> `php -d extension=pdo_sqlite vendor/bin/phpunit --testdox`
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+## API Endpoints
 
-## Contributing
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/orders` | Create order, validate & deduct stock, dispatch confirmation job (`201` / `422`) |
+| `GET` | `/api/customers/orders?email=...` | Paginated customer order history by email (`200` / `404`) |
+| `GET` | `/api/customers/lookup?email=...` | Lookup existing customer by email for UI auto-fill (`200` / `404`) |
+| `GET` | `/api/products/low-stock?threshold=...` | Products below threshold (defaults to `config('inventory.low_stock_threshold')`) |
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+**Sample `POST /api/orders` payload:**
 
-## Code of Conduct
+```json
+{
+  "customer": { "name": "Thomas", "email": "thomas@example.com" },
+  "items": [
+    { "product_id": 1, "quantity": 2 },
+    { "product_id": 2, "quantity": 5 }
+  ]
+}
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Assumptions & Ambiguity Decisions
 
-## Security Vulnerabilities
+1. **Multi-Counter Stock Concurrency**: `OrderService::createOrder()` wraps order creation in `DB::transaction(..., 3)` and locks product rows in ascending `id` order via `Product::lockByIdsForUpdate()` (`lockForUpdate()`) to prevent deadlocks and overselling across simultaneous billing counters.
+2. **Pricing & Tax Snapshots**: `order_items` stores `unit_price` and `tax_percentage` at purchase time so later catalog edits never change historical orders.
+3. **Exclusive Tax & Per-Line Rounding**: Product prices are tax-exclusive. Each line computes `line_subtotal = round(unit_price * quantity, 2)`, `tax_amount = round(line_subtotal * tax_percentage / 100, 2)`, and `line_total = round(line_subtotal + tax_amount, 2)`; order totals sum the rounded line values. Frontend JS mirrors per-line rounding so UI previews match API totals.
+4. **Duplicate Product Lines**: The API enforces `distinct` on `items.*.product_id` (`422` on duplicates), while the billing UI disables already-selected products in other rows so quantities are combined on a single line.
+5. **Customer Email Lookup & Reuse**: Emails are normalized (`Customer::normalizeEmail()`). Existing emails reuse the stored customer via `Customer::firstOrCreateByEmail()` without overwriting their saved name (matching the wireframe's auto-fill flow).
+6. **Low-Stock Threshold Boundary**: Uses strict `< threshold` (`Product::scopeLowStock()`), defaulting to `LOW_STOCK_THRESHOLD` (`10`) in `config/inventory.php` and overridable via `?threshold=`.
+7. **Cash Payment & Email Delivery Scope**: Cash given, shortfall validation, balance due, and cash denomination breakdown are handled in the counter UI rather than stored on `orders`. Order confirmation emails are simulated by the queued `SendOrderConfirmation` job writing to `storage/logs/laravel.log`.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Prompt Log
 
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+See [`/prompts/prompts.md`](./prompts/prompts.md).

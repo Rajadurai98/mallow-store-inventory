@@ -20,7 +20,7 @@ return new class extends Migration
             $table->decimal('price', 12, 2);
             $table->decimal('tax_percentage', 5, 2)->default(0);
 
-            $table->integer('stock_quantity')->default(0);
+            $table->unsignedInteger('stock_quantity')->default(0);
             $table->timestamps();
 
             // Index for low-stock filtering
